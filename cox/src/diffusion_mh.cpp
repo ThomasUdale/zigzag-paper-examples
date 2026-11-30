@@ -364,7 +364,7 @@ Rcpp::List SampleCoxDiffusion(
     Rcpp::NumericVector grid, Rcpp::NumericVector theta, int n_steps,
     int mesh_blocks, Rcpp::Nullable<Rcpp::List> checkpoint = R_NilValue,
     Rcpp::Nullable<Rcpp::IntegerVector> output_rng_state = R_NilValue,
-    bool fixed_parameters = false) {
+    bool fixed_parameters = false, int intensity_interval = 5) {
   const int warmup = fixed_parameters ? 2000 : 10000, thin = 5, param_every = 5;
   const int parameter_adapt_until = fixed_parameters ? 0 : warmup;
   const double block_size = model == "ou" ? 1 : .5, layer_step = .4, sigma = .2;
@@ -378,7 +378,7 @@ Rcpp::List SampleCoxDiffusion(
   RNGScope scope;
   auto start = std::chrono::steady_clock::now();
   if (model != "ou" && model != "cauchy") stop("Unknown diffusion model");
-  if (!(T > 0 && block_size > 0 && layer_step > 0 && thin > 0 &&
+  if (!(T > 0 && block_size > 0 && layer_step > 0 && thin > 0 && intensity_interval > 0 &&
         param_every > 0 && warmup >= 0 && parameter_adapt_until >= 0 &&
         parameter_adapt_until <= warmup && n_steps >= 0 && mesh_blocks >= 4 &&
         mesh_blocks <= 1000000))
@@ -513,13 +513,15 @@ Rcpp::List SampleCoxDiffusion(
       2LL * mesh_blocks > static_cast<long long>(state.cells.size()))
     stop("mesh_blocks requires 2*M no larger than the fixed base-cell count");
   long long end = iteration + n_steps;
-  auto saved_before = [&](long long it) {
-    return (it > warmup ? (it - warmup) / thin : 0);
+  auto saved_before = [&](long long it, int interval) {
+    return (it > warmup ? (it - warmup) / interval : 0);
   };
-  int saved = int(saved_before(end) - saved_before(iteration)), k = 0;
-  NumericMatrix draws(saved, 2), intensity(saved, gg.size()),
-      latent(saved, gg.size());
-  NumericVector saved_iterations(saved);
+  int saved = int(saved_before(end, thin) - saved_before(iteration, thin));
+  int ncurves = int(saved_before(end, intensity_interval) - saved_before(iteration, intensity_interval));
+  int row = 0, curve = 0;
+  NumericMatrix draws(saved, 2), intensity(ncurves, gg.size()),
+      latent(ncurves, gg.size());
+  NumericVector saved_iterations(saved), intensity_iterations(ncurves);
   LogicalVector saved_is_warmup(saved);
   for (long long iter = iteration + 1; iter <= end; ++iter) {
     if (iter % 100 == 0) checkUserInterrupt();
@@ -614,20 +616,23 @@ Rcpp::List SampleCoxDiffusion(
       warmup_sd[1] = std::sqrt(cov11);
     }
     if (iter > warmup && (iter - warmup) % thin == 0) {
+      draws(row, 0) = p.a;
+      draws(row, 1) = p.b;
+      saved_iterations[row] = double(iter);
+      saved_is_warmup[row] = false;
+      ++row;
+    }
+    if (iter > warmup && (iter - warmup) % intensity_interval == 0) {
       std::vector<double> gx;
       {
         OutputRNG separate(output_seed);
         gx = reveal_grid(state, gg, mc);
       }
-      draws(k, 0) = p.a;
-      draws(k, 1) = p.b;
-      saved_iterations[k] = double(iter);
-      saved_is_warmup[k] = iter <= warmup;
       for (size_t j = 0; j < gg.size(); ++j) {
-        latent(k, j) = gx[j] - (p.model == 1 ? cauchy_center(p) : 0.);
-        intensity(k, j) = link(gx[j], p);
+        latent(curve, j) = gx[j] - (p.model == 1 ? cauchy_center(p) : 0.);
+        intensity(curve, j) = link(gx[j], p);
       }
-      ++k;
+      intensity_iterations[curve++] = double(iter);
     }
   }
   CharacterVector names = p.model == 0
@@ -716,6 +721,7 @@ Rcpp::List SampleCoxDiffusion(
   return List::create(
       _["draws"] = draws, _["intensity_draws"] = intensity,
       _["latent_draws"] = latent, _["saved_iterations"] = saved_iterations,
+      _["intensity_iterations"] = intensity_iterations,
       _["saved_is_warmup"] = saved_is_warmup, _["checkpoint"] = cp,
       _["elapsed"] = std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - start)

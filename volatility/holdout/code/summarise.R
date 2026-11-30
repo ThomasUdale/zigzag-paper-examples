@@ -23,9 +23,9 @@ split <- data.frame(
   test_first=d$dates[d$n_train+1],test_last=max(d$dates),
   names=paste(colnames(d$y),collapse=" "),mean_pairwise_train_correlation=d$corr)
 write.csv(split,"results/train-test-split.csv",row.names=FALSE)
-r <- read.csv("results/predictive-scores.csv")
+r <- ReadHoldoutScores("results/predictive-scores.csv")
 r <- r[!r$model %in% c("factor_sv","c10_g50"),]
-r <- rbind(r, read.csv("results/predictive-scores_extended.csv"))
+r <- rbind(r, ReadHoldoutScores("results/predictive-scores_extended.csv"))
 m <- aggregate(cbind(dss,logpred,median_particle_ess,p05_particle_ess,max_rhat,min_bulk_ess,min_tail_ess)~model,r,mean)
 m$dss_replicate_sd <- unname(tapply(r$dss,r$model,sd)[m$model])
 m$logpred_replicate_sd <- unname(tapply(r$logpred,r$model,sd)[m$model])

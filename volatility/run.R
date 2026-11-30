@@ -253,6 +253,34 @@ write_stock_results <- function(parameters, curves, output) {
             height = 5.6)
 }
 
+check_stock_refresh <- function(data) {
+  times <- data$times[1:21]
+  horizon <- tail(times, 1)
+  mu <- log(c(.4, rep(.04, 4)))
+  rho <- rep(1, 5)
+  paths <- lapply(mu, function(location) {
+    list(x0 = location + .2, T = horizon, v0 = 1L, speed = 10, switches = horizon / 3)
+  })
+  # On this fixture every switch has the same positive canonical rate.
+  canonical <- 1.5 * 10 * sqrt(.2 + 10 * horizon / 3)
+  delta <- 5 * (log((50 + canonical) / (25 + canonical)) - 25 * horizon)
+  prior <- function(rate) EvaluateStockPathPrior(paths, mu, rho, rate)
+  stopifnot(abs(prior(50) - prior(25) - delta) < 1e-11)
+
+  start <- list(mu = mu, rho = rho, b = rep(.5, 4), paths = paths)
+  set.seed(20261102L)
+  advance <- function(checkpoint = NULL) {
+    RunStockChunk(data$y[1:20, , drop = FALSE], times, times, 5L, 0L, 5L, 5L,
+                  rep(4L, 5L), start, checkpoint, gamma = 50)$checkpoint
+  }
+  fit <- advance()
+  stopifnot(fit[["parameter.refresh.rate"]] == 50, all(fit$counters$mu.n == 1),
+            all(fit$counters$rho.n == 1), advance(fit)$iteration == 10L)
+  fit[["parameter.refresh.rate"]] <- NULL
+  rejected <- tryCatch(advance(fit), error = conditionMessage)
+  stopifnot(is.character(rejected), startsWith(rejected, "Refit this chain"))
+}
+
 check_stock_forecasts <- function(directory, output, data, checkpoint) {
   native <- new.env(parent = globalenv())
   cache <- file.path(output, "cache")
@@ -317,8 +345,9 @@ run_example <- function(directory, output, mode) {
     }
     continued <- advance(20L)
     stopifnot(continued$iteration == 20L)
+    check_stock_refresh(data)
     check_stock_forecasts(directory, output, data, continued)
-    cat("Stock path updates, checkpoint continuation and both forecasters passed.\n")
+    cat("Stock path updates, rate-50 prior and checkpoint checks, and both forecasters passed.\n")
     if (data$input_id == "synthetic") cat("The stock smoke run used synthetic returns.\n")
     return(invisible(NULL))
   }

@@ -39,7 +39,7 @@ for (i in seq_along(ids)) {
     set.seed(931000L + 10L * id + chain)
     start <- cpu()
     fit <- SampleCoxDiffusion("ou", 64, rec$train, g, c(0, .05),
-                              n_steps, mesh, fixed_parameters = TRUE)
+                              n_steps, mesh, fixed_parameters = TRUE, intensity_interval = 5L)
     sec <- cpu() - start
     mat <- fit$intensity_draws
     stopifnot(nrow(mat) == 4800L, ncol(mat) == length(g))

@@ -440,14 +440,13 @@ bool accept(long double lr) { return std::log(R::runif(0, 1)) < lr; }
 // Include the stationary initial density and every event in each coordinate.
 // Independent exponential-power scales use rho_j = sigma_j^-2.
 double path_density(const std::vector<Path>& paths,
-                    const std::vector<double>& mu,
-                    const std::vector<double>& rho, double gamma = 25,
+                    const std::vector<Theta>& parameters,
                     double left = 0, double right = -1, bool initial = true) {
   if (right < 0) right = paths[0].T;
-  long double value = -gamma * 5 * (right - left);
-  for (int j = 0; j < 5; ++j) {
+  long double value = -parameters[0].gamma * paths.size() * (right - left);
+  for (size_t j = 0; j < paths.size(); ++j) {
     const Path& p = paths[j];
-    Theta th{mu[j], rho[j], gamma};
+    const Theta& th = parameters[j];
     State state = at(p, left);
     double old = left;
     if (initial && left == 0) value += initial_log(state.x, th);
@@ -458,7 +457,7 @@ double path_density(const std::vector<Path>& paths,
       value -= integrated_a(state.x, state.v, duration, th, p.speed);
       state.x += p.speed * state.v * duration;
       value +=
-          std::log(gamma + power_canonical(state.x, state.v, th, p.speed));
+          std::log(th.gamma + power_canonical(state.x, state.v, th, p.speed));
       state.v = -state.v;
       old = *it;
     }
@@ -466,24 +465,12 @@ double path_density(const std::vector<Path>& paths,
   }
   return (double)value;
 }
-std::vector<double> means(const MState& s) {
-  std::vector<double> out;
-  for (auto th : s.th) out.push_back(th.mu);
-  return out;
-}
-std::vector<double> scales_squared_inverse(const MState& s) {
-  std::vector<double> out;
-  for (auto th : s.th) out.push_back(th.rho);
-  return out;
-}
 double path_prior(const MState& s) {
-  return path_density(s.p, means(s), scales_squared_inverse(s));
+  return path_density(s.p, s.th);
 }
 void update_local_paths(MState& s, const MData& d, int j, int N, int parity,
                         Counters& acc) {
   Path& p = s.p[j];
-  auto mu = means(s);
-  auto rho = scales_squared_inverse(s);
   double step = p.T / N, q = proposal_rate(s.th[j], p.speed);
   std::vector<double> anchors;
   for (int k = parity; k <= N; k += 2)
@@ -520,11 +507,9 @@ void update_local_paths(MState& s, const MData& d, int j, int N, int parity,
     std::vector<Path> local(5);
     for (int h = 0; h < 5; ++h)
       local[h] = h == j ? current : subpath(s.p[h], left, right);
-    double before =
-        path_density(local, mu, rho, s.th[0].gamma, 0, duration, initial);
+    double before = path_density(local, s.th, 0, duration, initial);
     local[j] = candidate;
-    double after =
-        path_density(local, mu, rho, s.th[0].gamma, 0, duration, initial);
+    double after = path_density(local, s.th, 0, duration, initial);
     // The proposal is Telegraph(q); the exact path density supplies the
     // Metropolis correction. Unchanged coordinates cancel in the ratio.
     long double lr =
@@ -745,6 +730,21 @@ NumericVector IntegrateStockPath(List path, NumericVector times) {
                                 stocks::data(dummy, times, 0)));
 }
 
+// Evaluate the same fixed-path prior used in the parameter updates.
+// [[Rcpp::export]]
+double EvaluateStockPathPrior(List paths, NumericVector mu, NumericVector rho, double gamma) {
+  using namespace stocks;
+  if (paths.size() != 5 || mu.size() != 5 || rho.size() != 5)
+    stop("Expected five paths and five location and precision parameters.");
+  MState state;
+  for (int j = 0; j < 5; ++j) {
+    state.p.push_back(from_list(as<List>(paths[j])));
+    if (state.p.back().T != state.p.front().T) stop("Path horizons must agree.");
+    state.th.push_back(theta(NumericVector::create(mu[j], rho[j], gamma)));
+  }
+  return path_prior(state);
+}
+
 // Returns the Gaussian log likelihood without its constant -n*d*log(2pi)/2.
 // [[Rcpp::export]]
 double EvaluateStockLikelihood(NumericMatrix y, NumericMatrix integrals,
@@ -786,6 +786,11 @@ List RunStockChunk(NumericMatrix y, NumericVector times, NumericVector grid,
     if (!cp.containsElementNamed("refresh.rate") ||
         as<double>(cp["refresh.rate"]) != gamma)
       stop("Checkpoint refreshment differs from this fit.");
+    // Earlier checkpoints scored every parameter move at rate 25.
+    const double parameter_gamma = cp.containsElementNamed("parameter.refresh.rate")
+      ? as<double>(cp["parameter.refresh.rate"]) : 25;
+    if (parameter_gamma != gamma)
+      stop("Refit this chain with its configured refreshment rate for parameter updates.");
     begin = as<int>(cp["iteration"]);
     s = from_paths(d, as<List>(cp["paths"]), as<NumericVector>(cp["mu"]),
                    as<NumericVector>(cp["rho"]), as<NumericVector>(cp["b"]));
@@ -850,6 +855,7 @@ List RunStockChunk(NumericMatrix y, NumericVector times, NumericVector grid,
     for (int i = 0; i < d.n; ++i) cache(i, j) = s.I[j][i];
   List cp = List::create(
       _["model.id"] = MODEL_ID, _["power"] = POWER, _["refresh.rate"] = gamma,
+      _["parameter.refresh.rate"] = gamma,
       _["iteration"] = end, _["paths"] = paths_out(s), _["mu"] = mus_out(s),
       _["rho"] = rhos_out(s), _["b"] = s.b, _["obs.integrals"] = cache,
       _["scales"] = scales_out(scales), _["counters"] = counters_out(counts),

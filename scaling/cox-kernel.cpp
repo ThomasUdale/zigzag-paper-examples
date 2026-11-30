@@ -7,14 +7,13 @@
 #include <utility>
 #include <vector>
 
-// Reuse the project's homogeneous bridge and exponential Cox integral.
-#define ZZ_COX_UTILITIES "../../src/earthquake.cpp"
-#include ZZ_COX_UTILITIES
-
 using namespace Rcpp;
 
 namespace coxscaling {
-using eqzz::State;
+struct State {
+  double z;
+  int v;
+};
 
 struct Piece {
   State start;
@@ -24,7 +23,7 @@ struct Piece {
 struct Channel {
   std::vector<Piece> cells;
   std::vector<std::vector<double>> observations;
-  eqzz::Link link;
+  double slope, log_intercept;
   State terminal;
 };
 
@@ -68,10 +67,58 @@ bool same_piece(const Piece& lhs, const Piece& rhs) {
 
 Piece reference_free(State start, double h, double q, bool reverse) {
   if (reverse) start.v = -start.v;
-  eqzz::Path path{start.z, h, 1, start.v, {}};
+  Piece path{start, {}};
   for (double t = R::rexp(1 / q); t < h; t += R::rexp(1 / q)) path.flips.push_back(t);
-  if (reverse) path = eqzz::reverse(path);
-  return Piece{{path.z0, path.v0}, std::move(path.flips)};
+  if (reverse) {
+    path.start = follow(path, 0, h);
+    path.start.v = -path.start.v;
+    std::reverse(path.flips.begin(), path.flips.end());
+    for (double& t : path.flips) t = h - t;
+  }
+  return path;
+}
+
+Piece reference_bridge(State start, State end, double h, double q) {
+  const double forward = (h + start.v * (end.z - start.z)) / 2;
+  const double backward = h - forward;
+  const double tolerance = 128 * std::numeric_limits<double>::epsilon() *
+    (1 + h + std::abs(start.z) + std::abs(end.z));
+  require(forward >= -tolerance && backward >= -tolerance,
+          "Unreachable telegraph bridge endpoint.");
+  if (std::abs(backward) <= tolerance && end.v == start.v) return Piece{start, {}};
+  require(forward > 0 && backward > 0, "Incompatible ballistic bridge endpoint.");
+
+  // Conditional Poisson-pair rejection, preserving the benchmark's RNG sequence.
+  const int shift = start.v == end.v ? 1 : 0;
+  const double mean = q * std::sqrt(forward * backward);
+  const int mode = std::max(shift, int(std::floor(mean)));
+  const double envelope = R::dpois(mode, mean, true);
+  int count = 0;
+  bool accepted = false;
+  for (int attempt = 0; attempt < 1000000; ++attempt) {
+    count = static_cast<int>(R::rpois(mean));
+    if (std::log(R::runif(0, 1)) <= R::dpois(count + shift, mean, true) - envelope) {
+      accepted = true;
+      break;
+    }
+  }
+  require(accepted, "Telegraph bridge count sampler failed.");
+
+  // Independently partition the time spent in the start and opposite directions.
+  const int n_forward = count + 1 + shift, n_backward = count + 1;
+  std::vector<double> dt_forward(n_forward), dt_backward(n_backward);
+  double total_forward = 0, total_backward = 0;
+  for (double& t : dt_forward) { t = R::rexp(1); total_forward += t; }
+  for (double& t : dt_backward) { t = R::rexp(1); total_backward += t; }
+  for (double& t : dt_forward) t *= forward / total_forward;
+  for (double& t : dt_backward) t *= backward / total_backward;
+  Piece path{start, {}};
+  double time = 0;
+  for (int i = 0; i < n_forward + n_backward - 1; ++i) {
+    time += i % 2 == 0 ? dt_forward[i / 2] : dt_backward[i / 2];
+    path.flips.push_back(time);
+  }
+  return path;
 }
 
 Piece proposal(const Channel& channel, const Piece& current, const std::vector<double>& grid,
@@ -85,8 +132,7 @@ Piece proposal(const Channel& channel, const Piece& current, const std::vector<d
   } else {
     if (current.flips.empty()) return current;
     const State end = last == channel.cells.size() ? channel.terminal : channel.cells[last].start;
-    auto bridge = eqzz::bridge(current.start, end, h, q, 1);
-    out = Piece{{bridge.z0, bridge.v0}, std::move(bridge.flips)};
+    out = reference_bridge(current.start, end, h, q);
     require(!out.flips.empty(), "Unexpected ballistic result for a nonballistic bridge.");
   }
   for (double& event : out.flips) event += a;
@@ -117,6 +163,16 @@ double positive_area(double a, double b, double h) {
   return .5 * h * top * (top / std::abs(b - a));
 }
 
+double cox_integral(State start, double duration, const Channel& channel) {
+  if (duration == 0) return 0;
+  const double a = channel.log_intercept + channel.slope * start.z;
+  const double b = channel.slope * start.v * duration;
+  if (std::abs(b) < 1e-8) return std::exp(a) * duration * (1 + b / 2 + b * b / 6);
+  // Use the larger endpoint to avoid overflow in expm1(b).
+  return b > 0 ? std::exp(a + b) * duration * (-std::expm1(-b)) / b
+               : std::exp(a) * duration * std::expm1(b) / b;
+}
+
 double observation_score(const Piece& piece, const Channel& channel, const std::vector<double>& grid,
                          size_t first, size_t last) {
   const double a = grid[first], b = grid[last];
@@ -127,22 +183,22 @@ double observation_score(const Piece& piece, const Channel& channel, const std::
     for (double event : channel.observations[cell]) {
       while (next < piece.flips.size() && piece.flips[next] <= event) {
         const double elapsed = piece.flips[next++] - time;
-        score -= eqzz::segment_integral(state.z, state.v, elapsed, channel.link);
+        score -= cox_integral(state, elapsed, channel);
         state = advance(state, elapsed);
         state.v = -state.v;
         time += elapsed;
       }
-      score += channel.link.slope * advance(state, event - time).z;
+      score += channel.slope * advance(state, event - time).z;
     }
   }
   while (next < piece.flips.size()) {
     const double elapsed = piece.flips[next++] - time;
-    score -= eqzz::segment_integral(state.z, state.v, elapsed, channel.link);
+    score -= cox_integral(state, elapsed, channel);
     state = advance(state, elapsed);
     state.v = -state.v;
     time += elapsed;
   }
-  return score - eqzz::segment_integral(state.z, state.v, b - time, channel.link);
+  return score - cox_integral(state, b - time, channel);
 }
 
 double diagonal_score(const std::vector<Piece>& pieces, double a, double b,
@@ -317,7 +373,8 @@ List cox_timed_sweeps(NumericMatrix initial, List switches, List observations, N
     require(std::isfinite(initial(d, 0)) && (initial(d, 1) == 1 || initial(d, 1) == -1) &&
               std::isfinite(log_alpha[d]), "Invalid initial position, velocity, or Cox intercept.");
     State state{initial(d, 0), static_cast<int>(initial(d, 1))};
-    channel[d].link = eqzz::Link{true, 0, 0, 0, 0, 0, 0, beta, log_alpha[d]};
+    channel[d].slope = beta;
+    channel[d].log_intercept = log_alpha[d];
     channel[d].cells.reserve(n);
     channel[d].observations.resize(n);
     size_t k = 0, l = 0;

@@ -24,10 +24,19 @@ GetDraws <- function(m) {
   if(m!="factor_sv") {
     fit <- lapply(1:4, function(i) readRDS(sprintf("results/%s%s-chain%d.rds",m,fit_tag,i)))
     f <- fit[[1]]
+    for (chain in fit) {
+      # Older training files used rate 25 for parameter updates.
+      parameter_rate <- chain$parameter_refresh_rate
+      if (is.null(parameter_rate)) parameter_rate <- 25
+      if (chain$gamma != f$gamma || parameter_rate != chain$gamma) {
+        stop("Refit ", m, " before scoring it with the configured refreshment rate.")
+      }
+    }
     arr <- simplify2array(lapply(fit, function(f) f$draws))
     arr <- aperm(arr,c(1L,3L,2L))
     range <- lapply(fit[chains],function(r) r$endpoints[pick(nrow(r$endpoints)),,drop=FALSE])
-    list(draws=do.call(rbind,range),chain_pars=arr, c=f$c, gamma=f$gamma, sampler=list())
+    list(draws=do.call(rbind,range),chain_pars=arr, c=f$c, gamma=f$gamma,
+         parameter_refresh_rate=f$gamma,sampler=list())
   } else {
     fits <- lapply(1:4,function(i) readRDS(sprintf("results/factor_sv-final%s-chain%d.rds",fit_tag,i)))
     vars <- function(p,n) paste0(p,"[",seq_len(n),"]")
@@ -37,7 +46,7 @@ GetDraws <- function(m) {
     })), c(1L,3L,2L))
     draws <- do.call(rbind,lapply(chains,function(j) a[pick(dim(a)[1]),j,names]))
     list(draws=draws,chain_pars=a[,,setdiff(names,vars("h_end",5)),drop=FALSE],
-         c=NA_real_, gamma=NA_real_,sampler=list())
+         c=NA_real_, gamma=NA_real_,parameter_refresh_rate=NA_real_,sampler=list())
   }
 }
 ScoreOne <- function(m) {
@@ -56,6 +65,7 @@ ScoreOne <- function(m) {
       2*sum(log(diag(C))) + sum(forwardsolve(t(C),e)^2)
     },0.)
     summary[[i]] <- data.frame(model=m,c=r$c,gamma=r$gamma,seed=seeds[i],
+                parameter_refresh_rate=r$parameter_refresh_rate,
                 n_draws=n_draws,n_particles=n_particles,
                 dss=mean(dss),logpred=mean(f$logpred),
                 median_particle_ess=median(f$ess), p05_particle_ess=unname(quantile(f$ess,.05)),

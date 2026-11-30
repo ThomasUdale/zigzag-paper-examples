@@ -56,16 +56,16 @@ for (filename in c("posterior_parameters.csv", "volatility_components.csv")) {
 }
 holdout <- file.path(replay, "volatility", "holdout")
 published <- read.csv(file.path(holdout, "model-summary.csv"))
+stopifnot(!"c10_g50" %in% published$model)
 for (name in published$model) {
-  score_tag <- if (name %in% c("factor_sv", "c10_g50")) "_extended" else ""
-  score_csv <- if (nzchar(score_tag)) "predictive-scores_extended.csv" else "predictive-scores.csv"
+  score_csv <- if (name == "factor_sv") "predictive-scores_extended.csv" else "predictive-scores.csv"
   replicates <- subset(read.csv(file.path(holdout, score_csv)), model == name)
   stopifnot(nrow(replicates) == 3L)
   row <- subset(published, model == name)
   compare(mean(replicates$dss), row$dss, paste(name, "Dawid–Sebastiani score"))
   compare(mean(replicates$logpred), row$logpred, paste(name, "log predictive density"))
 }
-cat("Verified the survival and volatility summaries and recalculated held-out stock scores.\n")
+cat("Checked the archived survival and volatility summaries and averaged the stored holdout scores.\n")
 
 scaling <- file.path(replay, "scaling")
 budget <- read.csv(file.path(scaling, "time", "timings.csv"))

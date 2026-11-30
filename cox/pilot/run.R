@@ -98,11 +98,13 @@ run_chain <- function(i) {
   if (j$fit == "zigzag") {
     fit <- SampleCoxZigZag(record$train, Tmax, TRUE,
                            c(mu = settings$mu, rho = settings$rho, sigma = settings$slope),
-                           grid, sweep_total, settings$zigzag.mesh, fixed_parameters = TRUE)
+                           grid, sweep_total, settings$zigzag.mesh, fixed_parameters = TRUE,
+                           intensity_interval = settings$thin)
   } else {
     fit <- SampleCoxDiffusion("ou", Tmax, record$train, grid,
                               c(settings$mu, settings$rho),
-                              sweep_total, settings$diffusion.mesh, fixed_parameters = TRUE)
+                              sweep_total, settings$diffusion.mesh, fixed_parameters = TRUE,
+                              intensity_interval = settings$thin)
   }
   ss <- cpu() - cpu0
   elapsed <- proc.time()[["elapsed"]] - elapsed0

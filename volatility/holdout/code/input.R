@@ -36,3 +36,16 @@ ReadInput <- function(file, encoding = "log") {
   data$corr <- max(average)
   data
 }
+
+ReadHoldoutScores <- function(file) {
+  scores <- read.csv(file)
+  if (is.null(scores$parameter_refresh_rate)) {
+    scores$parameter_refresh_rate <- ifelse(scores$model == "factor_sv", NA_real_, 25)
+  }
+  consistent <- with(scores, model == "factor_sv" |
+    (!is.na(gamma) & !is.na(parameter_refresh_rate) & gamma == parameter_refresh_rate))
+  if (any(!consistent)) {
+    message("Skipping scores with mismatched refreshment rates in ", file)
+  }
+  scores[consistent, ]
+}

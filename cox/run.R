@@ -47,12 +47,12 @@ GetCoxCounts <- function(diagnostics, method) {
 }
 
 AdvanceCoxChunk <- function(data, model, method, theta, steps, mesh,
-                            checkpoint = NULL, output.rng = NULL) {
+                            checkpoint = NULL, output.rng = NULL, intensity.interval = 250L) {
   # Apply the reported native sampler for a single fixed-schedule chunk.
   if (method == "zigzag") {
     return(SampleCoxZigZag(data$events, data$T, model == "ou", theta,
                         data$grid, as.integer(steps), as.integer(mesh),
-                        checkpoint))
+                        checkpoint, intensity_interval = intensity.interval))
   }
   parameters <- if (model == "ou") {
     theta[c("mu", "rho")]
@@ -61,7 +61,8 @@ AdvanceCoxChunk <- function(data, model, method, theta, steps, mesh,
   }
   SampleCoxDiffusion(model, data$T, data$events, data$grid,
                          unname(parameters), as.integer(steps),
-                         as.integer(mesh), checkpoint, output.rng)
+                         as.integer(mesh), checkpoint, output.rng,
+                         intensity_interval = intensity.interval)
 }
 
 RunCoxChain <- function(directory, output, group, chain, config) {
@@ -76,6 +77,9 @@ RunCoxChain <- function(directory, output, group, chain, config) {
   data <- readRDS(data.file)
   if (file.exists(file)) {
     run <- readRDS(file)
+    if (!identical(run$config$schema, config$schema)) {
+      stop("Use a fresh output directory for Cox timings with the new intensity schedule.")
+    }
     stopifnot(identical(run$config, config), run$group == group$name,
               run$chain == chain, run$iteration <= group$sweeps,
               run$data.md5 == unname(tools::md5sum(data.file)))
@@ -128,7 +132,7 @@ RunCoxChain <- function(directory, output, group, chain, config) {
     }
     tick <- proc.time()
     fit <- AdvanceCoxChunk(data, model, method, theta, steps, mesh,
-                           run$engine, output.rng)
+                           run$engine, output.rng, config$intensity_save_interval)
     used <- proc.time() - tick
     run$cpu.seconds <- run$cpu.seconds +
         unname(used["user.self"] + used["sys.self"])
@@ -160,12 +164,16 @@ RunCoxChain <- function(directory, output, group, chain, config) {
       stopifnot(all(fit[["saved_iterations"]] > 10000L))
       run$draws <- rbind(run$draws, fit$draws)
       run$iterations <- c(run$iterations, fit[["saved_iterations"]])
-      keep <- (fit[["saved_iterations"]] - 10000L) %% 250L == 0L
-      saved <- as.integer(fit[["saved_iterations"]][keep])
+    }
+    if (nrow(fit[["intensity_draws"]]) > 0L) {
+      saved <- as.integer(fit[["intensity_iterations"]])
+      stopifnot(length(saved) == nrow(fit[["intensity_draws"]]),
+                all(saved > config$warmup),
+                all((saved - config$warmup) %% config$intensity_save_interval == 0L))
       run$intensity.iterations <- c(run$intensity.iterations, saved)
       chunk <- sprintf("chunk_%010d.rds", end)
       WriteCoxCheckpoint(list(iterations = saved,
-          intensity = fit[["intensity_draws"]][keep, , drop = FALSE]),
+          intensity = fit[["intensity_draws"]]),
           file.path(folder, chunk))
       run$chunks <- c(run$chunks, chunk)
     }
@@ -257,7 +265,8 @@ run_example <- function(directory, output, mode) {
     intensity <- file.path(output, "summary", "intensity")
   }
   write.csv(summary, file.path(output, "posterior_summary.csv"), row.names = FALSE)
-  WriteCoxTable(summary, file.path(output, "simulation_univariate_table.tex"))
+  WriteCoxTable(summary, file.path(output, "simulation_univariate_table.tex"),
+                archived = mode == "replay")
   write_pdf(file.path(output, "cox-intensity.pdf"),
             function() DrawCox(directory, intensity), height = 6.2)
 }

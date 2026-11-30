@@ -82,6 +82,7 @@ fit <- function(i) {
   }
   result <- list(draws=do.call(rbind,stored),endpoints=do.call(rbind,state),
                  seed=seed, warmup=warm, steps=steps, mesh=mesh, c=s$c, gamma=s$gamma,
+                 parameter_refresh_rate=cp[["parameter.refresh.rate"]],
                  time=as.numeric(difftime(Sys.time(),begin,units="secs")),
                  accepts=do.call(rbind,accs))
   saveRDS(result,sprintf("results/%s%s-chain%d.rds",s$name,tag,job$chain))

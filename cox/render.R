@@ -93,7 +93,7 @@ SummarizeCox <- function(example, output) {
   result
 }
 
-WriteCoxTable <- function(summary, filename) {
+WriteCoxTable <- function(summary, filename, archived = FALSE) {
   # Write the manuscript's seven-column editable LaTeX benchmark table.
   names(summary) <- gsub("_", ".", names(summary), fixed = TRUE)
   lines <- c("\\begin{table}[tbp]", "\\centering\\small",
@@ -145,7 +145,9 @@ WriteCoxTable <- function(summary, filename) {
       "$(\\gamma,\\sigma)=(-1.61,0.4)$ for the Cauchy case. ",
       "CODA ESS is summed across four chains for each parameter. ",
       "ESS/CPU-s divides this sum by aggregate sampler CPU time, ",
-      "including warm-up. $\\widehat R$ is rank-normalised ",
+      "including warm-up. ",
+      if (archived) "The historical timings charged for intensity curves discarded before reporting. ",
+      "$\\widehat R$ is rank-normalised ",
       "split/folded R-hat.}")
   writeLines(c(lines, "\\bottomrule", "\\end{tabular}", caption,
                "\\label{tab:benchmark-results}", "\\end{table}"), filename)

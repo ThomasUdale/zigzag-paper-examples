@@ -42,7 +42,7 @@ initial_mixture_parameters <- function(y, noise) {
                                  weight = mean(clusters$cluster == 1L)), refresh = 20)
 }
 
-fit_mixture_chain <- function(chain, data, initial, settings, iterations, checkpoint_file) {
+fit_mixture_chain <- function(chain, data, initial, settings, iterations, checkpoint_file = NULL) {
   set.seed(36938000L + chain)
   prior <- algorithm2_parameter_prior()
   refresh_index <- match("log_refresh", names(initial))
@@ -70,11 +70,22 @@ fit_mixture_chain <- function(chain, data, initial, settings, iterations, checkp
     mesh_pairs = 0L, refresh_events = 0, total_events = 0
   )
   first <- 1L
-  if (file.exists(checkpoint_file)) {
+  first_audited <- 1L
+  zero <- algorithm2_quadrature_audit(reset = TRUE)
+  prior_audit <- rbind(warmup = zero, retained = zero)
+  warmup_audit <- zero
+  if (!is.null(checkpoint_file) && file.exists(checkpoint_file)) {
     saved <- readRDS(checkpoint_file)
     stopifnot(identical(saved$settings, settings), identical(saved$iterations, iterations))
     done <- seq_len(saved$iteration)
     first <- saved$iteration + 1L
+    # Older checkpoints lack counters. Record the coverage of the resumed audit.
+    if (is.null(saved$quadrature_audit)) {
+      first_audited <- first
+    } else {
+      first_audited <- saved$first_audited
+      prior_audit <- saved$quadrature_audit
+    }
     trace[done, ] <- saved$trace
     natural[done, ] <- saved$natural
     transformed[done, ] <- saved$transformed
@@ -89,7 +100,7 @@ fit_mixture_chain <- function(chain, data, initial, settings, iterations, checkp
     assign(".Random.seed", saved$rng, envir = .GlobalEnv)
   }
   current_prior <- log_prior(parameters)
-  algorithm2_quadrature_audit(reset = TRUE)
+  audit <- prior_audit
 
   for (iteration in seq_len(iterations)[seq_len(iterations) >= first]) {
     # A checkerboard sweep proposes one coordinate at a time. The native
@@ -144,22 +155,36 @@ fit_mixture_chain <- function(chain, data, initial, settings, iterations, checkp
       mesh_pairs <- max(1L, as.integer(round(settings$horizon / (2 * exp(log_cell_length)))))
     }
 
+    if (iteration == settings$warmup) warmup_audit <- algorithm2_quadrature_audit()
     if (iteration %% 200L == 0L || iteration == iterations) {
-      done <- seq_len(iteration)
-      state <- list(settings = settings, iterations = iterations, iteration = iteration,
-                    trace = trace[done, ], natural = natural[done, , drop = FALSE],
-                    transformed = transformed[done, , drop = FALSE], parameters = parameters,
-                    path = algorithm2_path_snapshot(path), proposal_chol = proposal_chol,
-                    proposal_log_scale = proposal_log_scale, log_cell_length = log_cell_length,
-                    mesh_pairs = mesh_pairs, rng = .Random.seed)
-      temporary <- paste0(checkpoint_file, ".tmp")
-      saveRDS(state, temporary)
-      stopifnot(file.rename(temporary, checkpoint_file))
+      observed <- algorithm2_quadrature_audit()
+      warmup <- if (iteration <= settings$warmup) observed else warmup_audit
+      audit <- prior_audit + rbind(warmup = warmup, retained = observed - warmup)
+      if (!is.null(checkpoint_file)) {
+        done <- seq_len(iteration)
+        state <- list(settings = settings, iterations = iterations, iteration = iteration,
+                      trace = trace[done, ], natural = natural[done, , drop = FALSE],
+                      transformed = transformed[done, , drop = FALSE], parameters = parameters,
+                      path = algorithm2_path_snapshot(path), proposal_chol = proposal_chol,
+                      proposal_log_scale = proposal_log_scale, log_cell_length = log_cell_length,
+                      mesh_pairs = mesh_pairs, rng = .Random.seed,
+                      first_audited = first_audited, quadrature_audit = audit)
+        temporary <- paste0(checkpoint_file, ".tmp")
+        saveRDS(state, temporary)
+        stopifnot(file.rename(temporary, checkpoint_file))
+      }
       cat(sprintf("Mixture chain %d: %d / %d sweeps\n", chain, iteration, iterations))
       flush.console()
     }
   }
-  cbind(trace[1:3], natural, trace[-(1:3)])
+  phase_start <- c(1L, settings$warmup + 1L)
+  phase_end <- c(min(iterations, settings$warmup), iterations)
+  sweeps <- pmax(0L, phase_end - phase_start + 1L)
+  audited_sweeps <- pmax(0L, phase_end - pmax(phase_start, first_audited) + 1L)
+  audit[audited_sweeps == 0L & sweeps > 0L, ] <- NA_real_
+  audit <- data.frame(chain = chain, phase = rownames(audit), sweeps, audited_sweeps,
+                      audit, row.names = NULL)
+  list(trace = cbind(trace[1:3], natural, trace[-(1:3)]), quadrature_audit = audit)
 }
 
 mixture_summaries <- function(traces, settings) {
@@ -251,15 +276,21 @@ run_example <- function(directory, output, mode) {
   initial <- initial_mixture_parameters(data$y, settings$noise)
   iterations <- if (mode == "smoke") 20L else settings$warmup + settings$retained
   chains <- if (mode == "smoke") 1L else seq_len(settings$chains)
-  traces <- run_chains(chains, function(chain) {
-    file <- file.path(output, sprintf("chain-%02d.rds", chain))
+  fits <- run_chains(chains, function(chain) {
+    file <- if (mode == "fit") file.path(output, sprintf("chain-%02d.rds", chain)) else NULL
     fit_mixture_chain(chain, data, initial, settings, iterations, file)
   })
+  traces <- lapply(fits, `[[`, "trace")
+  audit <- do.call(rbind, lapply(fits, `[[`, "quadrature_audit"))
+  write.csv(audit, file.path(output, "quadrature-audit.csv"), row.names = FALSE)
   gp <- fit_bivariate_gp(data$y, settings$observation_interval, settings$noise)
   stopifnot(gp$convergence == 0L)
   if (mode == "smoke") {
     expected <- read.csv(file.path(reference, "warmup-chain-01.csv"))
-    stopifnot(isTRUE(all.equal(traces[[1L]], expected, tolerance = 1e-11)))
+    stopifnot(isTRUE(all.equal(traces[[1L]], expected, tolerance = 1e-11)),
+              sum(audit$audited_sweeps) == iterations,
+              audit$path_decisions[1L] > 0L, audit$parameter_decisions[1L] == iterations,
+              all(audit$integration_calls == 2 * (audit$path_fallbacks + audit$parameter_fallbacks)))
     comparison <- algorithm2_forecast(traces[[1L]], directory, gp, n_paths = 12L,
                                       n_saddle = 0L, max_parameter_draws = 6L)
     stopifnot(nrow(comparison$by_start) == 240L, all(is.finite(comparison$rmse$endpoint_rmse)))

@@ -367,7 +367,7 @@ NumericVector theta_out(const Theta& th) {
 List SampleCoxZigZag(NumericVector event_times, double T, bool ou,
                      NumericVector parameters, NumericVector grid, int n_steps,
                      int mesh_blocks, Nullable<List> checkpoint = R_NilValue,
-    bool fixed_parameters = false) {
+                     bool fixed_parameters = false, int intensity_interval = 5) {
   const int warmup = fixed_parameters ? 2000 : 10000, thin = 5, param_every = 5, proposals = 1;
   const int parameter_adapt_until = fixed_parameters ? 0 : warmup;
   const double spacing = T / (2 * mesh_blocks), refresh = 1,
@@ -375,7 +375,7 @@ List SampleCoxZigZag(NumericVector event_times, double T, bool ou,
   NumericVector rho_bounds = NumericVector::create(.002, std::sqrt(.5));
   NumericVector proposal_sd =
       ou ? NumericVector::create(.4, .025) : NumericVector::create(.05, .025);
-  if (n_steps < 1 || warmup < 0 || thin < 1 || param_every < 1 ||
+  if (n_steps < 1 || warmup < 0 || thin < 1 || param_every < 1 || intensity_interval < 1 ||
       parameter_adapt_until < 0 || parameter_adapt_until > warmup)
     stop("Invalid chunk schedule or parameter adaptation cutoff.");
   if (ou && shift_sd != 0)
@@ -473,18 +473,20 @@ List SampleCoxZigZag(NumericVector event_times, double T, bool ou,
       n_steps > std::numeric_limits<int>::max() - start_iteration)
     stop("Invalid checkpoint horizon or iteration count.");
   int end_iteration = start_iteration + n_steps;
-  auto recorded_before = [&](int it) {
-    return std::max(0, it - warmup) / thin;
+  auto recorded_before = [&](int it, int interval) {
+    return std::max(0, it - warmup) / interval;
   };
-  int nsave = recorded_before(end_iteration) - recorded_before(start_iteration);
+  int nsave = recorded_before(end_iteration, thin) - recorded_before(start_iteration, thin);
+  int ncurves = recorded_before(end_iteration, intensity_interval) -
+                recorded_before(start_iteration, intensity_interval);
   auto events = as<std::vector<double>>(event_times);
   auto gt = as<std::vector<double>>(grid);
-  NumericMatrix draws(nsave, 2), intensity(nsave, grid.size()),
-      latent(nsave, grid.size());
+  NumericMatrix draws(nsave, 2), intensity(ncurves, grid.size()),
+      latent(ncurves, grid.size());
   LogicalVector saved_is_warmup(nsave);
   NumericVector switch_count(nsave);
-  IntegerVector saved_iterations(nsave);
-  int row = 0;
+  IntegerVector saved_iterations(nsave), intensity_iterations(ncurves);
+  int row = 0, curve = 0;
   for (int iter = start_iteration + 1; iter <= end_iteration; ++iter) {
     appendixzz::sweep(p, events, th, spacing, 0, proposals, acc);
     appendixzz::sweep(p, events, th, spacing, 1, proposals, acc);
@@ -642,13 +644,16 @@ List SampleCoxZigZag(NumericVector event_times, double T, bool ou,
       draws(row, 0) = ou ? th.mu : th.gamma;
       draws(row, 1) = ou ? th.rho : th.sigma;
       switch_count[row] = p.switches.size();
+      ++row;
+    }
+    if (iter > warmup && (iter - warmup) % intensity_interval == 0) {
       auto s = appendixzz::states_at(p, gt);
       double offset = ou ? 0 : th.gamma;
       for (int j = 0; j < grid.size(); ++j) {
-        latent(row, j) = s[j].x;
-        intensity(row, j) = std::exp(offset + th.sigma * s[j].x);
+        latent(curve, j) = s[j].x;
+        intensity(curve, j) = std::exp(offset + th.sigma * s[j].x);
       }
-      ++row;
+      intensity_iterations[curve++] = iter;
     }
     if (iter == parameter_adapt_until) {
       frozen_mu_sd = mu_sd;
@@ -748,11 +753,12 @@ List SampleCoxZigZag(NumericVector event_times, double T, bool ou,
   diagnostics["iterations"] = end_iteration;
   diagnostics["saved_draws"] = std::max(0, end_iteration - warmup) / thin;
   diagnostics["saved_warmup_draws"] = 0;
-  diagnostics["recorded_draws"] = recorded_before(end_iteration);
+  diagnostics["recorded_draws"] = recorded_before(end_iteration, thin);
   return List::create(
       _["draws"] = draws, _["intensity_draws"] = intensity,
       _["switch_count"] = switch_count, _["latent_draws"] = latent,
       _["saved_iterations"] = saved_iterations,
+      _["intensity_iterations"] = intensity_iterations,
       _["saved_is_warmup"] = saved_is_warmup, _["checkpoint"] = cp,
       _["diagnostics"] = diagnostics, _["acceptance"] = counters,
       _["final_path"] = appendixzz::to_list(p),
