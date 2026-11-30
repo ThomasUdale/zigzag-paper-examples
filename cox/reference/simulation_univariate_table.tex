@@ -1,0 +1,23 @@
+\begin{table}[tbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrrrr}
+\toprule
+Parameter & Process & Mean (SD) & 95\% interval & CODA ESS & ESS/CPU-s & $\widehat R$\\
+\midrule
+\multicolumn{7}{l}{Gaussian invariant}\\
+$\mu$ & Zig-Zag & 1.015 (0.829) & $[-0.713,2.576]$ & 1755.5 & 22.204 & 1.0006\\
+ & Diffusion & 1.041 (0.816) & $[-0.508,2.566]$ & 2436.4 & 5.227 & 1.0030\\
+$\rho$ & Zig-Zag & 0.084 (0.030) & $[0.032,0.151]$ & 1157.6 & 14.641 & 1.0049\\
+ & Diffusion & 0.078 (0.026) & $[0.031,0.133]$ & 1354.0 & 2.905 & 1.0080\\
+\addlinespace
+\multicolumn{7}{l}{Cauchy invariant}\\
+$\gamma$ & Zig-Zag & -1.621 (0.176) & $[-1.983,-1.291]$ & 5824.8 & 6.057 & 1.0011\\
+ & Diffusion & -1.637 (0.173) & $[-1.988,-1.313]$ & 5117.4 & 0.132 & 1.0006\\
+$\sigma$ & Zig-Zag & 0.385 (0.079) & $[0.251,0.560]$ & 1004.2 & 1.044 & 1.0040\\
+ & Diffusion & 0.346 (0.075) & $[0.220,0.512]$ & 1003.9 & 0.026 & 1.0168\\
+\bottomrule
+\end{tabular}
+\caption{Posterior summaries for the shared diffusion-generated Cox records. Generating parameters are $(\mu,\rho)=(0,0.05)$ for the Gaussian case and $(\gamma,\sigma)=(-1.61,0.4)$ for the Cauchy case. CODA ESS is summed across four chains for each parameter. ESS/CPU-s divides this sum by aggregate sampler CPU time, including warm-up. $\widehat R$ is rank-normalised split/folded R-hat.}
+\label{tab:benchmark-results}
+\end{table}

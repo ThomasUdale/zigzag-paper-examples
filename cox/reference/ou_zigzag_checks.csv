@@ -1,0 +1,3 @@
+"group","iteration","parameter","coda.ess.sum","rhat","ess.bulk","ess.tail","sampler.cpu.seconds","passes"
+"ou_zigzag",35000,"mu",1755.5455782552,1.00056449205623,1770.12761498064,1997.24455168836,79.066,TRUE
+"ou_zigzag",35000,"rho",1157.57913887661,1.00493368456152,941.274663177414,1176.79749319472,79.066,TRUE

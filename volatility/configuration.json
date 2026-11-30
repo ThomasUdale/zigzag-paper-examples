@@ -1,0 +1,165 @@
+{
+  "stocks": [
+    "BAC",
+    "JPM",
+    "AXP",
+    "GE"
+  ],
+  "latent.labels": [
+    "Common",
+    "BAC",
+    "JPM",
+    "AXP",
+    "GE"
+  ],
+  "seeds": [
+    2026104909,
+    2026105918,
+    2026106927,
+    2026107936
+  ],
+  "warmup": 10000,
+  "parameter.every": 5,
+  "path.every": 250,
+  "target.acceptance": 0.44,
+  "initial.mesh": [
+    20,
+    18,
+    17,
+    20,
+    21
+  ],
+  "mesh.minimum": 2,
+  "mesh.maximum": 250,
+  "mesh.adapt.start": 2000,
+  "mesh.adapt.stop": 8000,
+  "mesh.adapt.batch": 25,
+  "mesh.acceptance.lower": 0.42,
+  "mesh.acceptance.upper": 0.46,
+  "initial.mu.levels": [
+    [
+      0.3,
+      0.035,
+      0.035,
+      0.035,
+      0.035
+    ],
+    [
+      0.6,
+      0.07,
+      0.07,
+      0.07,
+      0.07
+    ],
+    [
+      0.08,
+      0.1,
+      0.1,
+      0.1,
+      0.1
+    ],
+    [
+      0.4,
+      0.02,
+      0.02,
+      0.02,
+      0.02
+    ]
+  ],
+  "initial.mu.offsets": [
+    -0.3,
+    0.2,
+    0,
+    0
+  ],
+  "initial.rho": [
+    [
+      0.6,
+      0.6,
+      0.6,
+      0.6,
+      0.6
+    ],
+    [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    [
+      0.7,
+      0.95,
+      1.2,
+      1.45,
+      1.7
+    ],
+    [
+      1.8,
+      1.55,
+      1.3,
+      1.05,
+      0.8
+    ]
+  ],
+  "initial.loadings": [
+    [
+      1,
+      1,
+      1,
+      1
+    ],
+    [
+      1.3,
+      1.2,
+      0.8,
+      0.7
+    ],
+    [
+      1,
+      1,
+      -0.5,
+      0.8
+    ],
+    [
+      0.7,
+      0.7,
+      1,
+      1
+    ]
+  ],
+  "initial.mu.proposal.sd": 0.15,
+  "initial.log.rho.proposal.sd": 0.05,
+  "initial.loading.proposal.sd": 0.08,
+  "speed": 10,
+  "refresh.rate": 25,
+  "prior.mu.levels": [
+    0.4,
+    0.04,
+    0.04,
+    0.04,
+    0.04
+  ],
+  "prior.mu.sd": [
+    2,
+    2,
+    2,
+    2,
+    2
+  ],
+  "prior.rho.shape": 2,
+  "prior.rho.rate": 2,
+  "proposal.adaptation.gain": "(proposal_count + 10)^(-0.6)",
+  "stopping": "Strict minimum summed per-chain CODA ESS >1000 across mu5,rho5,sigma5,sigma_squared5,b4; R-hat reported separately. W10000.",
+  "rng.kind": [
+    "Mersenne-Twister",
+    "Inversion",
+    "Rejection"
+  ],
+  "invariant.family": "exponential_power",
+  "invariant.power": 1.5,
+  "first.assessment": 30000,
+  "assessment.interval": 10000,
+  "minimum.coda.ess": 1000,
+  "rhat.stopping": false
+}

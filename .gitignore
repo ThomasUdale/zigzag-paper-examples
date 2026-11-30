@@ -1,0 +1,7 @@
+/results/
+/volatility/holdout/results/
+
+.DS_Store
+.Rhistory
+.RData
+Rplots.pdf

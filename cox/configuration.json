@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "description": "Published Cox chains, stopped at their recorded sweep counts.",
+  "warmup": 10000,
+  "parameter_update_interval": 5,
+  "parameter_save_interval": 5,
+  "intensity_save_interval": 250,
+  "chains": 4,
+  "mcmc_rng": "L'Ecuyer-CMRG",
+  "parameter_acceptance_target": 0.44,
+  "mesh_acceptance_target": 0.44,
+  "mesh_acceptance_deadband": 0.02,
+  "mesh_adapt_start": 3000,
+  "mesh_adapt_stop": 10000,
+  "mesh_adapt_batch": 25,
+  "warmup_chunk": 250,
+  "sampling_chunk": 5000,
+  "speed": 1,
+  "refresh": 1,
+  "rho_bounds": [
+    0.002,
+    0.7071067811865476
+  ],
+  "gamma_bounds": [
+    -3,
+    0
+  ],
+  "sigma_bounds": [
+    0.1,
+    1
+  ],
+  "minimum_mesh": 4,
+  "maximum_zigzag_mesh": 400,
+  "diffusion_layer_step": 0.4,
+  "interval_curve_limit": 4000,
+  "fits": [
+    {
+      "name": "ou_diffusion",
+      "model": "ou",
+      "method": "diffusion",
+      "initial.mesh": 134,
+      "sweeps": 35000,
+      "seed.base": 202611400
+    },
+    {
+      "name": "cauchy_diffusion",
+      "model": "cauchy",
+      "method": "diffusion",
+      "initial.mesh": 64,
+      "sweeps": 2185000,
+      "seed.base": 202621400
+    },
+    {
+      "name": "ou_zigzag",
+      "model": "ou",
+      "method": "zigzag",
+      "initial.mesh": 27,
+      "sweeps": 35000,
+      "seed.base": 202610400
+    },
+    {
+      "name": "cauchy_zigzag",
+      "model": "cauchy",
+      "method": "zigzag",
+      "initial.mesh": 34,
+      "sweeps": 335000,
+      "seed.base": 202620400
+    }
+  ],
+  "data_generation": {
+    "horizon": 400,
+    "grid_step": 0.125,
+    "block_size": 0.5,
+    "layer_step": 0.4,
+    "rng": "Mersenne-Twister",
+    "ou_seed": 730101,
+    "cauchy_seed": 730103,
+    "ou_parameters": {
+      "mu": 0,
+      "rho": 0.05,
+      "sigma": 0.2
+    },
+    "cauchy_parameters": {
+      "gamma": -1.61,
+      "sigma": 0.4
+    }
+  }
+}

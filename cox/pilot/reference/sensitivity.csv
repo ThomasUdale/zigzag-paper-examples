@@ -1,0 +1,3 @@
+"dgp","replicate","fit","mesh","warmup","retained.sweeps","intensity.integral.mean","cpu.seconds","acceptance","mcse","ess.mean","rhat"
+"diffusion",1,"diffusion",5,2000,24000,32.9644377191305,62.003,0.498853550295858,0.280664215438795,344.159123753652,1.00842159141845
+"zigzag",1,"diffusion",5,2000,24000,62.5570192891744,90.464,0.331076923076923,1.6418110242093,17.4694304333527,1.1714262475849

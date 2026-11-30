@@ -1,0 +1,100 @@
+{
+  "description": "Exact configuration of the final survival application, draft 21",
+  "chains": 4,
+  "seeds": [
+    2026101801,
+    2026101802,
+    2026101803,
+    2026101804
+  ],
+  "iterations": 30000,
+  "warmup": 10000,
+  "parameter_storage_interval": 1,
+  "curve_storage_interval": 50,
+  "chunk_iterations": 10000,
+  "time_unit_days": 100,
+  "horizon": 17.99,
+  "speed": 1,
+  "initial_parameters": {
+    "mu": [
+      -2,
+      -0.5,
+      -1.5,
+      0
+    ],
+    "rho": [
+      0.4,
+      1.5,
+      1.2,
+      2
+    ],
+    "gamma": [
+      0.1,
+      0.8,
+      0.5,
+      0.2
+    ]
+  },
+  "priors": {
+    "mu": {
+      "family": "normal",
+      "mean": -1,
+      "sd": 2
+    },
+    "rho": {
+      "family": "gamma",
+      "shape": 2,
+      "rate": 2
+    },
+    "gamma": {
+      "family": "gamma",
+      "shape": 2,
+      "rate": 2
+    }
+  },
+  "path_update": {
+    "partitions_per_iteration": 2,
+    "proposals_per_block": 1,
+    "initial_M": 36,
+    "minimum_M": 2,
+    "maximum_M": 512,
+    "adaptation_first_iteration": 2001,
+    "adaptation_last_iteration": 8000,
+    "adaptation_batch_iterations": 25,
+    "target_acceptance": 0.44,
+    "acceptance_hysteresis": [
+      0.42,
+      0.46
+    ]
+  },
+  "mean_update": {
+    "family": "gaussian random walk",
+    "initial_sd": 0.35,
+    "target_acceptance": 0.44,
+    "adaptation_exponent": -0.6,
+    "adaptation_offset": 10,
+    "adaptation_last_iteration": 10000
+  },
+  "precision_and_background_update": "switch-source labels and conjugate Gibbs",
+  "reference_final_M": [
+    8,
+    8,
+    10,
+    8
+  ],
+  "dependencies": [
+    "Rcpp",
+    "posterior",
+    "coda",
+    "survival",
+    "jsonlite"
+  ],
+  "reference_session": {
+    "R": "4.5.2",
+    "Rcpp": "1.1.1",
+    "posterior": "1.6.1",
+    "coda": "0.19-4.1",
+    "survival": "3.8-3",
+    "jsonlite": "2.0.0"
+  }
+}
