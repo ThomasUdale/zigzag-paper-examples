@@ -1,11 +1,5 @@
 # Zig-Zag bridge sampler paper experiments
 
-The five examples use the settings and outputs of the November 19
-`main-19` and `supplement-2` drafts, the November 25 bivariate
-Gaussian-mixture forecast subsection, and the November 29 Cox scaling
-appendices. Each example has an R driver, its numerical sampler in C++
-via Rcpp, and the reference files used to check the paper results.
-
 | Example | Main outputs | Sampling code |
 | --- | --- | --- |
 | Univariate Cox | Gaussian and Cauchy posterior intensities, parameter summaries, and fixed-parameter comparison | [cox/run.R](cox/run.R), [cox/src/zigzag.cpp](cox/src/zigzag.cpp), [cox/src/diffusion_mh.cpp](cox/src/diffusion_mh.cpp) |
